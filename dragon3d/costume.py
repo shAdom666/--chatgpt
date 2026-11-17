@@ -22,11 +22,19 @@ def build_back_hair(paint):
     def shape(px,y,mid,radius,a,f):
         t=amount((y-170)/1190)
         x=local_x(px)*(.98-.13*t)
-        _,lo,hi=profile_section(y)
+        py,lo,hi=profile_section(y)
         zmid=((hi+lo)*.5-528)*.00136
         thick=max(.014,(hi-lo)*.00068)
         ridges=.018*cos(14*a+2.8*sin(9*t))+.009*cos(25*a-6*t)
-        return x,height(y),zmid+(thick+ridges)*f
+        # On the side sheet the rear curls finish well above the gown hem.
+        # Register their tips between the same neckline and hem landmarks.
+        registered=np.interp(py,[195,550,612,760,1356],[159,553,620,770,1419])
+        tip=amount((y-700)/580)
+        angle=atan2(a,f)
+        rear=amount((.92-f)/1.50)
+        lift=(height(registered)-height(y))*(.32+.64*rear)*tip
+        scallop=.041*tip**2*(1-cos(6*angle+.62*sin(2*angle)))
+        return x,height(y)+lift+scallop,zmid+(thick+ridges)*f
     def weights(pos,y,angle):
         # The same ring is bound to left, centre and right curl chains around its circumference.
         x,_,z=pos
@@ -42,8 +50,17 @@ def build_back_hair(paint):
 
 def build_gown(paint,m):
     bodice=Image.open(SOURCE/'front-repair/dress_bodice.png').convert('RGBA')
+    # Follow the registered profile from the throat into the shoulder.
+    # A constant bust depth at the upper collar leaves a hollow ledge.
     def corset(x,y,mid,r,a,f):
-        return local_x(x)*.98,height(y),.005+(.105+.035*exp(-((y-650)/55)**2))*f
+        v=amount((y-602)/56)
+        v=v*v*(3-2*v)
+        centre=np.interp(y,[561,575,591,612,649],[.065,.057,.039,.020,.005])
+        front=np.interp(y,[561,569,577,590,605,626,649],[.112,.116,.116,.121,.132,.146,.145])
+        back=np.interp(y,[561,577,593,617,649],[.013,.001,-.029,-.065,-.096])
+        shell=centre+(front-centre if f>=0 else centre-back)*f
+        bust=.005+(.105+.035*exp(-((y-650)/55)**2))*f
+        return local_x(x)*.98,height(y),shell*(1-v)+bust*v
     def corset_weights(pos,y,angle):
         waist=amount((y-669)/86)
         return {'Hips':waist,'Chest':1-waist}
@@ -59,6 +76,27 @@ def build_gown(paint,m):
     fabric_surface(paint.avatar,m['SilkBrocade'],'Chest',foundation,19,52,foundation_weights,
                    lambda u,v:(3*u,2*v))
     reference_fabric(paint,bodice,'LacedBodice','Chest',corset,corset_weights,m['SilkBrocade'],5,52)
+    # Folded collar and binding. Its back rises under the hair; the front
+    # dips at the crossover in the master drawing. Both rings share a seam.
+    swatch=Image.open(SOURCE/'sideviews/right-master.png').convert('RGB').crop((546,576,557,585))
+    collar_path=Path(TEMP.name)/'CollarSilk.png'
+    swatch.save(collar_path)
+    silk=paint.avatar.material('CollarSilk','FFFFFF',collar_path)
+    def collar(u,v):
+        a=2*pi*u;f=cos(a)
+        dip=max(0,f)**6
+        top=1.224-.020*dip+.005*max(0,-f)
+        y=top-v*(.035-.009*dip)
+        radius=.045+.010*v
+        centre=.060-.003*v
+        return radius*sin(a),y,centre+(.052+.011*v)*f
+    fabric_surface(paint.avatar,silk,'Chest',collar,8,80,uv=lambda u,v:(10*u,v))
+    def bound_edge(u,v):
+        a=2*pi*u
+        x,y,z=collar(u,0)
+        roll=2*pi*v
+        return x+.0028*cos(roll)*sin(a),y+.0028*sin(roll),z+.0028*cos(roll)*cos(a)
+    fabric_surface(paint.avatar,m['Ribbon'],'Chest',bound_edge,10,80)
     skirt=Image.open(SOURCE/'front-repair/dress_skirt.png').convert('RGBA')
     # Elevation in the painted flounces is reconstructed along their actual rolled seams.
     # Coordinates are in the registered dress drawing, so the highlights move with the cloth.
@@ -181,6 +219,26 @@ def reference_fabric(paint,image,name,bone,shape,weights,back_material,step,cols
         rear_path=Path(TEMP.name)/'TrainBack.png'
         back_image.save(rear_path)
         back_material=paint.avatar.material('TrainBack','FFFFFF',rear_path)
+    if name=='LacedBodice':
+        # The top edge is sewn as a 3D ring below. Clear the old straight
+        # cutout and its painted skin above the V so it cannot poke through.
+        pixels=np.array(crop)
+        xx=np.arange(x0,x1)
+        opening=576+12*np.exp(-((xx-517)/14)**2)
+        yy=np.arange(y0,y1)[:,None]
+        pixels[:,:,3][(yy<opening)&(np.abs(xx-517)<34)]=0
+        # Soften only the line around the bare shoulder. UV projection would
+        # otherwise stretch a two-pixel outline into a dark stripe seen side-on.
+        for y in range(581,650):
+            line=pixels[y-y0]
+            opaque=np.flatnonzero(line[:,3]>96)
+            if len(opaque)<25:continue
+            t=amount((y-581)/5)*amount((650-y)/6)
+            for edge,sign in [(opaque[0],1),(opaque[-1],-1)]:
+                ix=edge+sign*np.arange(12)
+                weight=(t*np.clip((12-np.arange(12))/6,0,1))[:,None]
+                line[ix,:3]=line[ix,:3]*(1-weight)+line[edge+sign*13,:3]*weight
+        crop=Image.fromarray(pixels)
     path=Path(TEMP.name)/(name+'.png');crop.save(path)
     mat=paint.avatar.material(name,'FFFFFF',path)
     ys=np.linspace(0,crop.height-1,max(8,crop.height//step)+1)

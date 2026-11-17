@@ -86,13 +86,69 @@ def build_scalp(paint):
     opacity=rgba[holes,3:]/255
     rgba[holes,:3]=rgba[holes,:3]*opacity+fill[holes,:3]*(1-opacity)
     rgba[holes,3]=255
+    # A projected ink contour can enclose transparent texels where the
+    # opposite drawing put skin or an ornament. Reconstruct the interior
+    # of each fringe strand up to its last supported row, leaving the actual
+    # space below its tip open. Sample colour along the grain of the strand.
+    for col in range(w):
+        line=rgba[:,col]
+        solid=line[:,3]>150
+        supported=np.convolve(solid.astype(float),np.ones(7),mode='same')>=5
+        valid=np.flatnonzero(solid & supported)
+        if not len(valid):continue
+        end=valid[-1]
+        rows=np.arange(end+1)
+        for channel in range(3):
+            fill=np.interp(rows,valid,line[valid,channel])
+            opacity=line[rows,3]/255
+            line[rows,channel]=opacity*line[rows,channel]+(1-opacity)*fill
+        line[rows,3]=255
+        line[end+4:,3]=0
+    # Register the edge of the parted bangs to the profile drawing. The front
+    # and profile projections disagree most at the opening over the outer lash.
+    # Warp along each strand, keeping the roots fixed and the tips transparent.
+    angles=[13,16,20,25,30,32,37.6,43,47.5,51.3,54.2,55.8,57.8,60.3,62.6,65.2,66.8,69.7,72,76]
+    profile_edge=[372,396,429,438,443,436,420,397,383,361,344,326,341,368,386,398,407,431,459,478]
+    for col in range(w):
+        deg=abs(np.degrees(a[0,col]))
+        if deg<=angles[0] or deg>=angles[-1]:continue
+        sy_tip=np.interp(deg,angles,profile_edge)
+        y_tip=np.interp(sy_tip,sy[:,col],vv[:,col])
+        line=rgba[:,col].copy()
+        old_tip=np.flatnonzero(line[:,3]>150)[-1]
+        blend_edge=min(1.,(deg-angles[0])/8,(angles[-1]-deg)/5)
+        blend_edge=blend_edge**2*(3-2*blend_edge)
+        # Keep the bridge-side fringe short in three-quarter view. Extending
+        # it to the profile projection there would hang it across the iris.
+        extension=np.interp(deg,[13,32,43,57,67,76],[3,6,4,1,10,0])
+        end=old_tip+min(extension,y_tip-old_tip)*blend_edge
+        root=min(old_tip,end)-110
+        axis=vv[:,col]
+        pos=np.interp(axis,[0,root,end,h-1],[0,root,old_tip,h-1])
+        for channel in range(3):
+            rgba[:,col,channel]=np.interp(pos,axis,line[:,channel])
+        # Resampling a very short tip into a long one also stretches the ink.
+        # Pick up the strokes from the side drawing near the new hairline.
+        pigment=read(profile,sx[:,col],sy[:,col])
+        weight=.22*blend_edge*np.clip((axis-root)/75,0,1)*pigment[:,3]/255
+        rgba[:,col,:3]=rgba[:,col,:3]*(1-weight[:,None])+pigment[:,:3]*weight[:,None]
+        rgba[:,col,3]=np.clip(end+.5-axis,0,1)*255
     path=Path(TEMP.name)/'crown-atlas.png';Image.fromarray(np.uint8(np.clip(rgba,0,255))).save(path)
-    material=paint.avatar.material('PartedHair','FFFFFF',path)
+    # The atlas wraps around the head. Its transparent fringe edge ends at
+    # the eyes and must never sample the opaque crown at the opposite edge.
+    material=paint.avatar.material('PartedHair','FFFFFF',path,clamp_v=True)
     rows=[]
     for v in np.linspace(0,1,49):
         row=[]
         for u in np.linspace(0,1,109):
             x,y,z,a=geometry(u,v)
-            row.append(((x,y,z),None,(u,v)))
+            # Bend only the low part of the swept bang. Its tip follows the
+            # outer lash in three quarters while its root keeps the parting.
+            tip=np.clip((1.61-y)/.16,0,1)
+            sweep=tip*tip*(3-2*tip)*np.exp(-((abs(a)-.83)/.22)**2)
+            theta=np.sign(a)*.12*sweep
+            c,s=np.cos(theta),np.sin(theta)
+            x,z=x*c+(z+.009)*s,(z+.009)*c-x*s-.009
+            row.append(((x,y-.018*sweep,z),None,(u,v)))
         rows.append(row)
     paint.avatar.surface(material,rows,'Head',reverse=True)

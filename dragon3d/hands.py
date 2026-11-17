@@ -87,18 +87,18 @@ def axis_euler(axis,angle):
             np.arctan2(2*(w*z-x*y),1-2*(y*y+z*z)))
 
 
-def resting_fingers(side,label,roll,curl):
+def resting_fingers(side,label,roll,curl,hold=(1.,1.,1.,1.,1.)):
     basis=palm_basis(side)
     def hinge(axis,angle):
         # An axis is an axial vector: reflect its handedness on the other hand.
         return axis_euler(np.linalg.det(basis)*(basis@unit(axis)),angle)
     result={}
-    for name,angle in [('RingCup',.105),('LittleCup',.205)]:
-        result[name+label]=hinge([0,1,.10],angle*curl)
+    for i,name,angle in [(3,'RingCup',.105),(4,'LittleCup',.205)]:
+        result[name+label]=hinge([0,1,.10],angle*curl*hold[i])
     for i,chain in enumerate(DIGITS):
         # Ulnar digits yield first. The index stays long, under the cheek.
         delay=[.17,.14,.09,.045,0][i]
-        closing=smooth((.12*roll+.88*curl-delay)/(1-delay))
+        closing=smooth((.12*roll+.88*curl-delay)/(1-delay))*hold[i]
         angles=[(.60,.38,.25),(.32,.52,.24),(.45,.68,.31),
                 (.58,.78,.40),(.65,.87,.47)][i]
         for j,stem in enumerate(('Finger','FingerTip','Distal')):

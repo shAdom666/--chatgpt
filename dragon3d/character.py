@@ -14,7 +14,7 @@ from costume import build_back_hair, build_gown, build_wing
 here=Path(__file__).resolve().parent
 avatar=Avatar()
 bone=avatar.joint
-colors=dict(skin='FFE1CE',blush='F3B8B3',hair='CFB6F5',shade='AA88D8',shine='EBDAFF',white='FFF6FF',silk='E2D0F7',trim='A782CA',horn='DABDEB',wing='C8A0EC',ink='62486E',gold='F1DBAE',gem='9264CE',sole='826992',brow='A98698',lip='CA7884')
+colors=dict(skin='FFE1CE',blush='F3B8B3',hair='CFB6F5',shade='AA88D8',shine='EBDAFF',white='FFF6FF',silk='E2D0F7',trim='A782CA',horn='DABDEB',wing='C8A0EC',ink='62486E',gold='F1DBAE',gem='9264CE',sole='826992',brow='A98698')
 colors.update(HandSkin='FFFFFF',LimbSkin='FFE3D6',Nail='F9D7D3',PearlKid='FFF7FF',VioletWelt='AA86BE',
               Heel='D8C1E7',Ribbon='DFC9F1',StrapEdge='A47FB6',SleeveLining='D7BDE9',RosePetal='FFF5FF')
 m={name:avatar.material(name,color) for name,color in colors.items()}
@@ -70,7 +70,6 @@ bone('Skirt',(0,.76,0),'Hips')
 bind_drape(avatar)
 build_gown(paint,m)
 waist_sash(avatar,m)
-ball('skin','Head',(0,1.198,0),(.067,.089,.068))
 build_face(paint,bone,strand)
 build_scalp(paint)
 face_framing_locks(avatar)

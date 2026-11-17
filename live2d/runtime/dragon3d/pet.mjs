@@ -1,8 +1,8 @@
 import {createAvatar} from './character.mjs';
 const canvas=document.querySelector('canvas');
-const input={mode:'idle',token:0,direction:1,heading:0,speed:0,distance:0,gazeX:0,gazeY:0};
+const input={mode:'idle',token:0,direction:1,heading:0,stage:'idle',speed:0,distance:0,gazeX:0,gazeY:0};
 window.pet.onState(s=>Object.assign(input,{mode:s.mode,token:s.token,direction:s.direction}));
-window.pet.onGaze(g=>Object.assign(input,{heading:g.heading||0,speed:g.speed||0,distance:g.distance||0,gazeX:g.x||0,gazeY:g.y||0}));
+window.pet.onGaze(g=>Object.assign(input,{heading:g.heading||0,stage:g.stage||'idle',speed:g.speed||0,distance:g.distance||0,gazeX:g.x||0,gazeY:g.y||0}));
 const controller=new PetMotions.Controller();
 let frame,drag=false,standing=true;
 canvas.onpointerdown=e=>{if(e.button===0){drag=true;canvas.setPointerCapture(e.pointerId);window.pet.dragStart();}};

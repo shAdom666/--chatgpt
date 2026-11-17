@@ -76,7 +76,7 @@ $inventory=@(Get-ChildItem -LiteralPath $payloadRoot -Recurse -File | ForEach-Ob
 })
 $inventory | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $payloadRoot 'package-manifest.json') -Encoding utf8
 if($PortableOnly){
-  $portableName=if($FixPreview){'GPTDragonPet-3D-wave-profile-preview-x64.zip'}else{'GPTDragonPet-2.0-portable-x64.zip'}
+  $portableName=if($FixPreview){'GPTDragonPet-2.0-front-face-hands-preview-x64.zip'}else{'GPTDragonPet-2.0-portable-x64.zip'}
   $portablePath=Join-Path $outputRoot $portableName
   Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath $payloadRoot | ForEach-Object {$_.FullName}) -DestinationPath $portablePath -Force
   $portableHash=(Get-FileHash -LiteralPath $portablePath -Algorithm SHA256).Hash.ToLowerInvariant()

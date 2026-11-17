@@ -71,7 +71,11 @@ def rosette(avatar,m,bone,center,radius,sign=0):
 
 def bell_sleeve(avatar,m,s,l):
     arm='Arm'+l;elbow='Forearm'+l
+    if l=='L':
+        avatar.joint('CuffL',avatar.centers['HandL'],elbow)
     def skin(pos,u,v):
+        if l=='L' and pos[1]<.875:
+            return blend_joint(elbow,'CuffL',(.875-pos[1])/.066)
         return blend_joint(arm,elbow,(.961-pos[1])/.073)
     def section(u,v,under=False):
         a=2*pi*u

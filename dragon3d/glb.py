@@ -19,6 +19,7 @@ class Avatar:
         self.blob=bytearray()
         self.bones={}
         self.centers={}
+        self.morphs={}
         self.parts=defaultdict(lambda:dict(p=[],n=[],j=[],w=[],uv=[],i=[]))
 
     def joint(self,name,coord,parent=None):
@@ -48,7 +49,7 @@ class Avatar:
         self.doc['accessors'].append(acc)
         return len(self.doc['accessors'])-1
 
-    def material(self,name,color,texture=None):
+    def material(self,name,color,texture=None,*,clamp_v=False):
         rgb=[int(color[i:i+2],16)/255 for i in (0,2,4)]
         rgb=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in rgb]
         pbr=dict(baseColorFactor=rgb+[1],metallicFactor=0,roughnessFactor=.86)
@@ -57,7 +58,14 @@ class Avatar:
             images=self.doc['images']
             index=len(images)
             images.append(dict(bufferView=self.view(texture.read_bytes()),mimeType='image/png'))
-            self.doc['textures'].append(dict(source=index))
+            texture_ref=dict(source=index)
+            if clamp_v:
+                samplers=self.doc.setdefault('samplers',[])
+                sampler=dict(wrapS=10497,wrapT=33071)  # REPEAT around U, CLAMP_TO_EDGE along V
+                if sampler not in samplers:
+                    samplers.append(sampler)
+                texture_ref['sampler']=samplers.index(sampler)
+            self.doc['textures'].append(texture_ref)
             pbr['baseColorTexture']=dict(index=index)
             m.update(alphaMode='MASK',alphaCutoff=.39)
         self.doc['materials'].append(m)
@@ -102,9 +110,26 @@ class Avatar:
             if 'color' in p:
                 attr['COLOR_0']=self.array(p['color'],'VEC3')
             primitives.append(dict(material=material,attributes=attr,indices=self.array(p['i'],'SCALAR','I')))
-        self.doc['meshes']=[dict(name='DragonGirl',primitives=primitives)]
-        self.doc['scenes'][0]['nodes'].append(len(self.doc['nodes']))
-        self.doc['nodes'].append(dict(name='DragonGirl',mesh=0,skin=0))
+        # Isolate facial features with independent directional shape keys.
+        meshes=[dict(name='DragonGirl',primitives=[])]
+        for primitive in primitives:
+            mat=primitive['material']
+            if mat not in self.morphs:
+                meshes[0]['primitives'].append(primitive)
+                continue
+            base=self.parts[mat]['p'];targets=self.morphs[mat]
+            primitive['targets']=[]
+            for rows in targets.values():
+                points=[vertex[0] for row in rows for vertex in row]
+                if len(points)!=len(base):raise ValueError(f'Morph topology mismatch for material {mat}')
+                primitive['targets'].append(dict(POSITION=self.array([sub(p,q) for p,q in zip(points,base)],'VEC3',bounds=True)))
+            name=self.doc['materials'][mat]['name']
+            meshes.append(dict(name='Smile' if name=='LipStroke' else name,primitives=[primitive],weights=[0.]*len(targets),
+                               extras=dict(targetNames=list(targets))))
+        self.doc['meshes']=meshes
+        for i,mesh in enumerate(meshes):
+            self.doc['scenes'][0]['nodes'].append(len(self.doc['nodes']))
+            self.doc['nodes'].append(dict(name=mesh['name'],mesh=i,skin=0))
         self.blob.extend(b'\0'*(-len(self.blob)%4))
         self.doc['buffers']=[dict(byteLength=len(self.blob))]
         data=json.dumps(self.doc,separators=(',',':')).encode()

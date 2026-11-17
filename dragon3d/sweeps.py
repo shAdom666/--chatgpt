@@ -3,7 +3,7 @@ from math import cos, pi, sin
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from painted import TEMP, art, height, local_x
+from painted import SOURCE, TEMP, art, height, local_x
 
 def spline(points,t):
     index=min(int(t*(len(points)-1)),len(points)-2)
@@ -21,41 +21,72 @@ def crown_sweep(paint,name,knots):
         tangent=spline(knots,min(1,t+.001))[:2]-spline(knots,max(0,t-.001))[:2]
         normal=np.array([-tangent[1],tangent[0]])/max(.001,np.linalg.norm(tangent))
         return x,y,z,max(.4,w),normal
-    angles=np.arange(width)*2*pi/(width-1)
+    # Read the bands along the painted profile as well. Sampling only the
+    # front sheet stretches the dark front outline across a horn seen edge-on.
+    side_image=np.asarray(Image.open(SOURCE/'sideviews/right-body.png').convert('RGBA'))
+    profile_curves={
+        'horn_right':[(476,305,23),(467,275,42),(462,234,39),(467,196,31),
+                      (466,167,23),(445,140,17),(413,132,11),(387,140,5),(371,153,.5)],
+        'horn_left':[(416,330,24),(405,302,35),(406,266,32),(417,230,27),
+                     (413,200,22),(397,182,15),(374,177,12),(352,186,6),(338,208,.5)],
+        'ahoge':[(551,205,2),(527,173,15),(514,134,20),(526,94,22),
+                 (555,70,19),(591,62,14),(620,71,11),(637,95,6),(632,121,.5)]}
+    side_knots=np.array(profile_curves[name])
+    angles=np.linspace(0,2*pi,width)
+    def center(t):
+        px,py,d,_=spline(knots,t)
+        return np.array([local_x(px),height(py),d])
+    def frame(t,normal):
+        tangent=center(min(1,t+.001))-center(max(0,t-.001))
+        tangent/=np.linalg.norm(tangent)
+        across=np.array([normal[0],-normal[1],0.])
+        across-=tangent*np.dot(tangent,across)
+        across/=np.linalg.norm(across)
+        deep=np.cross(tangent,across)
+        if deep[2]<0:deep=-deep
+        return across,deep
+    def stroke(sheet,cx,cy,half_width,norm,offset):
+        axis=np.linspace(-.91,.91,161)
+        pixels=sheet[np.rint(cy+norm[1]*half_width*axis).astype(int),
+                     np.rint(cx+norm[0]*half_width*axis).astype(int)]
+        valid=pixels[:,3]>150
+        if not valid.any():return np.full((width,3),[213,186,232],dtype=float)
+        return np.column_stack([np.interp(offset,axis[valid],pixels[valid,c]) for c in range(3)])
     for j,t in enumerate(np.linspace(0,1,height_px)):
         x,y,z,r,normal=section(t)
-        # Sample the painted interior along a section orthogonal to the spine.
-        across=np.linspace(-1,1,160)
-        px=np.rint(x+normal[0]*r*across).astype(int)
-        py=np.rint(y+normal[1]*r*across).astype(int)
-        samples=image[py,px]
-        valid=(samples[:,3]>110)&(np.abs(across)<.96)
-        if not np.any(valid):
-            atlas[j]=atlas[max(0,j-1)] if j else [211,184,231]
-            continue
-        a=np.sin(angles)*.96
-        atlas[j]=np.stack([np.interp(a,across[valid],samples[valid,k]) for k in range(3)],axis=1)
+        u,v,rp=spline(side_knots,t)
+        tangent=spline(side_knots,min(1,t+.001))[:2]-spline(side_knots,max(0,t-.001))[:2]
+        n=np.array([tangent[1],-tangent[0]])/np.linalg.norm(tangent)
+        across,deep=frame(t,normal)
+        radial=np.sin(angles)[:,None]*across+np.cos(angles)[:,None]*deep
+        front=stroke(image,x,y,r,normal,.78*np.sin(angles))
+        side=stroke(side_image,u,v,max(.4,rp),n,.82*(n[0]*radial[:,2]-n[1]*radial[:,1]))
+        blend=(.14+.86*np.abs(radial[:,0])**.75)[:,None]
+        atlas[j]=np.clip(front*(1-blend)+side*blend,0,255)
     path=Path(TEMP.name)/(name+'-sweep.png');Image.fromarray(atlas).save(path)
     mat=paint.avatar.material('Sculpted'+name,'FFFFFF',path)
     rows=[]
     for t in np.linspace(0,1,57):
         x,y,z,r,normal=section(t);ring=[]
+        across,deep=frame(t,normal)
+        origin=center(t)
         for k in range(33):
             a=k/32*2*pi
-            px=x+normal[0]*r*sin(a);py=y+normal[1]*r*sin(a)
-            ring.append(((local_x(px),height(py),z+.00123*r*cos(a)),None,(k/32,t)))
+            point=origin+.00156*r*np.sin(a)*across+.00153*r*np.cos(a)*deep
+            ring.append((tuple(point),None,(k/32,t)))
         rows.append(ring)
     paint.avatar.surface(mat,rows,'Head')
 
 def build_crown(paint):
-    crown_sweep(paint,'horn_left',[(315,293,-.065,24),(324,262,-.061,46),(349,214,-.058,47),
-        (380,171,-.053,33),(392,142,-.028,24),(380,119,.003,17),(356,107,.048,12),
-        (332,108,.078,6),(318,120,.097,.5)])
-    crown_sweep(paint,'horn_right',[(696,291,-.067,29),(693,252,-.061,46),(672,204,-.058,43),
-        (645,163,-.044,33),(625,132,-.018,23),(629,107,.009,17),(650,93,.053,12),
-        (675,90,.083,6),(691,100,.101,.5)])
-    crown_sweep(paint,'ahoge',[(496,167,-.028,3),(467,138,-.015,17),(452,99,.006,22),
-        (464,62,.031,22),(497,36,.061,18),(535,31,.087,13),(569,43,.112,9),(592,72,.13,.6)])
+    crown_sweep(paint,'horn_left',[(315,293,-.084,24),(324,262,-.095,46),(349,214,-.096,47),
+        (380,171,-.102,33),(392,142,-.125,24),(380,119,-.157,17),(356,107,-.199,12),
+        (332,108,-.233,6),(318,120,-.259,.5)])
+    crown_sweep(paint,'horn_right',[(696,291,-.067,29),(693,252,-.061,46),(672,204,-.054,43),
+        (645,163,-.064,33),(625,132,-.090,23),(629,107,-.129,17),(650,93,-.169,12),
+        (675,90,-.204,6),(691,100,-.223,.5)])
+    crown_sweep(paint,'ahoge',[(496,167,.041,3),(467,138,.008,17),(452,99,-.021,22),
+        (464,62,-.009,22),(497,36,.028,18),(535,31,.089,13),(569,43,.147,9),
+        (585,57,.164,5),(592,72,.155,.6)])
 
 def build_tail(avatar,points):
     yy,xx=np.mgrid[0:384,0:256]
@@ -87,39 +118,58 @@ def build_tail(avatar,points):
 
 
 def face_framing_locks(avatar):
-    """Tapered locks turn around the temple and curl back toward the collar."""
-    y,x=np.mgrid[0:384,0:256]
-    t=y/383;a=2*pi*x/255
-    stripe=a-.37*np.sin(2*pi*t+.3)
-    base=.46+.28*np.cos(stripe)+.13*np.cos(2*stripe-.4)
-    fine=.065*np.cos(4*stripe+.3)+.026*np.cos(9*stripe+.6*t)
-    sheen=.17*np.exp(-((t-.30-.035*np.sin(a))/.12)**2)
-    value=np.clip(base+fine+sheen,0,1)
-    rgb=np.array([161,122,192])+value[...,None]*np.array([85,108,60])
-    path=Path(TEMP.name)/'temple-silk.png';Image.fromarray(np.uint8(rgb)).save(path)
-    mat=avatar.material('TempleRinglets','FFFFFF',path)
-    # (x, y, z, half-width); the second curl passes behind the ear.
-    locks=[[(.060,1.897,.036,.008),(.183,1.843,.119,.042),(.257,1.73,.164,.057),
-            (.298,1.57,.148,.054),(.284,1.43,.153,.043),(.263,1.354,.136,.035),
-            (.229,1.308,.144,.003)],
-           [(.244,1.764,-.075,.022),(.319,1.64,-.09,.055),(.337,1.47,-.111,.052),
-            (.310,1.34,-.085,.058),(.252,1.249,-.022,.053),(.245,1.194,.046,.045),
-            (.296,1.139,.070,.033),(.321,1.080,.042,.018),(.301,1.057,.025,.002)]]
-    for sign in (-1,1):
-        for knots in locks:
-            knots=np.asarray(knots);rows=[]
-            for t in np.linspace(0,1,53):
-                cx,cy,cz,r=spline(knots,t)
-                tangent=(spline(knots,min(t+.001,1))-spline(knots,max(0,t-.001)))[:3]
-                tangent/=np.linalg.norm(tangent)
-                normal=np.array([.84,0,.54])
-                width=np.cross(tangent,normal);width/=np.linalg.norm(width)
-                outward=np.cross(width,tangent)
-                ring=[]
-                for k in range(25):
-                    a=2*pi*k/24
-                    pos=np.array([cx,cy,cz])+r*(width*np.sin(a)+.49*outward*np.cos(a))
-                    pos[0]*=sign
-                    ring.append((tuple(pos),None,(k/24,t)))
+    """Loft the cheek fringe and the loose nape curls along the side drawing."""
+    profile=np.asarray(Image.open(SOURCE/'sideviews/right-body.png').convert('RGBA'))
+    # Profile pixel, lateral distance from centre, painted half-width.
+    locks={
+        'CheekFringe':[(594,217,.171,3),(573,256,.232,18),(554,320,.274,28),
+                       (551,388,.289,30),(556,449,.284,23),(578,486,.257,15),(608,505,.222,.6)],
+        # The short lock alongside the outer lash turns toward the cheek.
+        # Its root sits inside the larger fringe; only the tapered end emerges.
+        'TempleFeather':[(551,350,.281,2),(558,381,.282,10),(567,407,.277,13),
+                         (575,428,.270,10),(585,444,.255,6),(599,457,.237,3),
+                         (608,462,.222,.35)],
+        'TempleWisp':[(567,237,.231,2),(544,285,.269,14),(535,343,.299,21),
+                      (535,401,.312,21),(543,449,.304,16),(558,475,.288,9),(575,487,.267,.5)],
+        'NapeTaper':[(496,442,.213,2),(508,475,.237,14),(527,506,.231,19),
+                     (544,539,.191,17),(562,559,.141,11),(578,577,.097,.6)],
+        'NapeCurl':[(458,364,.267,4),(423,385,.298,14),(378,403,.318,24),
+                    (334,399,.321,19),(311,381,.302,10),(324,352,.278,.6)],
+        'LowerRinglet':[(465,485,.237,4),(439,512,.286,17),(395,546,.306,24),
+                        (348,557,.297,18),(311,544,.272,11),(301,514,.247,.7)]}
+    ref_y=[177,195,309,444,550,612,688]
+    front_y=[130,158,300,440,553,625,710]
+    for label,keys in locks.items():
+        knots=np.asarray(keys)
+        def section(t):
+            u,v,x,r=spline(knots,t)
+            tangent=spline(knots,min(t+.001,1))[:2]-spline(knots,max(0,t-.001))[:2]
+            normal=np.array([tangent[1],-tangent[0]])/np.linalg.norm(tangent)
+            return u,v,x,max(.45,r),normal
+        angles=np.linspace(0,2*pi,128)
+        atlas=np.empty((256,128,3),dtype=np.uint8)
+        for j,t in enumerate(np.linspace(0,1,len(atlas))):
+            u,v,x,r,n=section(t)
+            offset=r*.87*np.sin(angles)
+            px=np.rint(u+n[0]*offset).astype(int);py=np.rint(v+n[1]*offset).astype(int)
+            color=profile[py,px,:3].astype(float)
+            valid=(profile[py,px,3]>160)&(color[:,2]+3>color[:,0])
+            if valid.any():
+                for c in range(3):color[:,c]=np.interp(np.arange(len(color)),np.flatnonzero(valid),color[valid,c])
+            else:color[:]=atlas[j-1] if j else [203,173,227]
+            # Ink only along the rolled outer edge, as in the drawn locks.
+            satin=(1-.11*abs(np.sin(angles))**8+.032*np.cos(angles*3+.4*np.sin(pi*t)))
+            atlas[j]=np.clip(color*satin[:,None],0,255)
+        path=Path(TEMP.name)/(label+'.png');Image.fromarray(atlas).save(path)
+        mat=avatar.material(label,'FFFFFF',path)
+        for sign in (-1,1):
+            rows=[]
+            for t in np.linspace(0,1,59):
+                u,v,x,r,n=section(t);ring=[]
+                for k,a in enumerate(np.linspace(0,2*pi,33)):
+                    sample=np.array([u,v])+r*np.sin(a)*n
+                    xyz=(sign*(x+.00148*r*.45*np.cos(a)),
+                         height(np.interp(sample[1],ref_y,front_y)),(sample[0]-521)*.00148)
+                    ring.append((xyz,None,(k/32,t)))
                 rows.append(ring)
             avatar.surface(mat,rows,'Head',reverse=sign<0)

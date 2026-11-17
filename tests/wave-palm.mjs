@@ -31,19 +31,36 @@ function palmSurface(l) {
 }
 const palmNormals={L:palmSurface('L'),R:palmSurface('R')};
 const dt=1/60;
-for(const heading of [0,1,-1]) {
+for(const heading of [0,-.5,.5,1,-1]) {
   model.rotation.y=0;
   for(const b of bones)b.quaternion.identity();
   const poseHands=handGestures(rig),controller=new motions.Controller();
   let worst=1,lowest=1,count=0;
   model.rotation.y=heading*Math.PI*.478;
-  for(let i=0;i<202;i++){
+  const prev=new Quaternion(),current=new Quaternion();
+  let peakRaise=0,peakLower=0,wristReturned,fingersClosing;
+  for(let i=0;i<330;i++){
     for(const b of bones)b.quaternion.identity();
-    const input={mode:'wave',token:2,heading,speed:0,distance:0,gaze:{x:0,y:0}};
+    const mode=i<30||i>=282?'idle':'wave';
+    const input={mode,token:i<30?1:i>=282?3:2,heading,speed:0,distance:0,gaze:{x:0,y:0}};
     const {params}=controller.update(dt,input);
     const {side,weight}=poseHands(input,model.rotation.y,0,1,params,dt);
+    const waveSide=model.rotation.y>.5?'L':'R';
+    rig['Hand'+waveSide].getWorldQuaternion(current);
+    if(i>30){
+      const degrees=prev.angleTo(current)*180/Math.PI;
+      if(i<170)peakRaise=Math.max(peakRaise,degrees);
+      else peakLower=Math.max(peakLower,degrees);
+    }
+    prev.copy(current);
+    if(i>210&&Math.abs(heading)<=.5){
+      const palm=palmNormals[waveSide].clone().applyQuaternion(current);
+      if(wristReturned===undefined&&palm.z<.60)wristReturned=i;
+      const middle=rig['FingerTip'+waveSide+'2'];
+      if(fingersClosing===undefined&&middle.quaternion.angleTo(new Quaternion())>.15)fingersClosing=i;
+    }
     if(weight>.975){
-      assert.equal(side,heading===1?'L':'R');
+      assert.equal(side,waveSide);
       const wrist=rig['Hand'+side];
       const q=wrist.getWorldQuaternion(new Quaternion());
       worst=Math.min(worst,palmNormals[side].clone().applyQuaternion(q).z);
@@ -53,19 +70,42 @@ for(const heading of [0,1,-1]) {
       count++;
     }
   }
+  if(Math.abs(heading)<=.5)assert(fingersClosing-wristReturned>=12&&fingersClosing-wristReturned<=52,
+    'The palm must turn back before the middle fingertip curls');
+  assert(peakRaise<7.4&&peakLower<5.6,JSON.stringify({heading,peakRaise,peakLower}));
   assert(count>70&&worst>.90&&lowest>.86,JSON.stringify({heading,count,worst,lowest}));
   console.log('Wave',heading,count,'raised frames, minimum palm-to-view',worst.toFixed(3),'finger-up',lowest.toFixed(3));
 }
 
-for(const heading of [-1,1]) {
+// Include a stop facing the viewer and an intermediate turn. In the old
+// neutral pose the front-facing palms reverted to their bind orientation.
+for(const [mode,heading,gait] of [['idle',0,0],['idle',-.4,0],['idle',.4,0],
+                                  ['walk',-1,1],['walk',1,1]]) {
   model.rotation.y=0;
   for(const b of bones)b.quaternion.identity();
   const poseHands=handGestures(rig);
   model.rotation.y=heading*Math.PI*.478;
-  poseHands({mode:'walk',heading,token:0},model.rotation.y,1,1,{ParamRotation_rightElbow:0},dt);
+  poseHands({mode,heading,token:0},model.rotation.y,gait,1,{ParamRotation_rightElbow:0},dt);
   for(const [l,s] of [['L',-1],['R',1]]){
     const normal=palmNormals[l].clone().applyQuaternion(rig['Hand'+l].getWorldQuaternion(new Quaternion()));
     const inward=new Vector3(-s,0,0).applyQuaternion(model.quaternion);
-    assert(normal.dot(inward)>.84,'Walking palm must face its thigh');
+    assert(normal.dot(inward)>.84,`${mode} palm must face its thigh at heading ${heading}`);
+    if(mode==='idle'&&heading===0){
+      assert(Math.abs(normal.z)<.32,'The resting palm should present its edge to the viewer');
+      const pos=name=>rig[name].getWorldPosition(new Vector3());
+      const forearm=pos('Hand'+l).sub(pos('Forearm'+l));
+      const palm=pos('Finger'+l+'2').sub(pos('Hand'+l));
+      assert(forearm.angleTo(palm)<.28,'The relaxed wrist should follow the sleeve');
+      let previous=0;
+      for(let i=1;i<5;i++){
+        const middle=pos('FingerTip'+l+i);
+        const proximal=middle.clone().sub(pos('Finger'+l+i));
+        const distal=pos('Distal'+l+i).sub(middle);
+        const bend=proximal.angleTo(distal);
+        assert(bend>previous+.045&&bend<.95,'Relaxed fingers should curl progressively towards the little finger');
+        if(i===2)assert(proximal.normalize().y<-.90,'Relaxed fingers should hang below the cuff');
+        previous=bend;
+      }
+    }
   }
 }

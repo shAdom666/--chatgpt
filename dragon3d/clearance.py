@@ -33,7 +33,7 @@ def fit(avatar, times, frames, pose_at, quat):
         outside = rings.reshape(-1, 3)
         direction = (outside[joints] * weights[..., None]).sum(axis=1)
         direction /= np.maximum(np.linalg.norm(direction, axis=1, keepdims=True), 1.e-8)
-        bodies = [((a-root) @ hips+root, (b-root) @ hips+root, r+.018)
+        bodies = [((a-root) @ hips+root, (b-root) @ hips+root, r+.023)
                   for a, b, r in capsules]
         allpoints = source + (delta[joints] * weights[..., None]).sum(axis=1)
         near = np.zeros(len(source), dtype=bool)

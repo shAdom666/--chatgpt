@@ -1,6 +1,6 @@
 # 龙娘 3D 工程
 
-`Dragon.blend` 可以直接在 Blender 中打开。贴图已打包。骨架使用两个动作，`Stride` 控制步态，`StandToCurledSleep` 从站姿经过蹲姿进入侧躺。桌宠根据行走距离采样步态，根据当前姿势向前或向后采样起卧动作。
+`Dragon.blend` 可以直接在 Blender 中打开，贴图已打包。`Stride` 根据行走距离控制步态。`StandToCurledSleep` 从站姿经过蹲姿进入侧躺。`SupportedRise` 使用相同的姿态时间轴，起身时从当前姿势往第 0 帧播放，控制膝侧跟手和手掌支撑。
 
 默认桌宠从 `live2d/model/dragon3d/Dragon.glb` 加载角色。要修改参数化原型，在仓库根目录执行以下命令。
 
